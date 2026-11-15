@@ -42,7 +42,7 @@ export class PolicyComponent implements OnInit {
   public emitEvent(channel: 'email' | 'whatsapp'): void {
     this.analyticsService.logEvent('click_contact', {
       channel,
-      origin: 'tyc_page'
+      origin: 'policy_page'
     })
   }
 }

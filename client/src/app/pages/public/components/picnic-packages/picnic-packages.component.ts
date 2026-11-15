@@ -98,7 +98,9 @@ export class PicnicPackagesComponent implements OnInit {
       title: `${pkg?.name} en Buenos Aires`,
       description: pkg?.meta || pkg?.description
     })
-    this.analyticsService.viewItemEvent('package', pkg?.name || 'No name')
+    if (pkg) {
+      this.analyticsService.viewItem(this.analyticsService.packageItem(pkg))
+    }
     this.dialogRef = this.dialog.open(PackageDialogComponent, {
       data: pkg,
       width: '1200px',
@@ -112,6 +114,15 @@ export class PicnicPackagesComponent implements OnInit {
       if (result && result.group) {
         const group = result.group as IPackagePrice
         const event = result.event as IPicnicEvent
+
+        // Solo puede haber un paquete en el carrito: si ya había uno, se reemplaza.
+        const previous = this.cartService.booking()
+        if (previous?.package) {
+          this.analyticsService.removeFromCart(this.analyticsService.packageItem(
+            previous.package, previous.basePrice ?? 0, previous.minGuests, previous.maxGuests
+          ))
+        }
+
         this.cartService.updateBookingDetails({
           package: pkg,
           event,
@@ -120,10 +131,9 @@ export class PicnicPackagesComponent implements OnInit {
           basePrice: group.price,
         })
 
-        this.analyticsService.addToCartEvent('package', pkg?.name || 'No name', {
-          number_of_guests: group.maxGuests,
-          price_total: group.price
-        })
+        if (pkg) {
+          this.analyticsService.addToCart(this.analyticsService.packageItem(pkg, group.price, group.minGuests, group.maxGuests))
+        }
 
         const dialogRef2 = this.dialog.open(RecommendedDialogComponent, {
           data: event,

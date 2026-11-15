@@ -90,18 +90,26 @@ export class EventsService {
     );
   }
 
+  private cachedReviews$?: Observable<IClientsReviews[]>
+
   public getReviews(): Observable<IClientsReviews[]> {
-    return this.http.get<IApiResponse<IClientsReviews[]>>(`${API_URL}/api/events/reviews`).pipe(
-      map((response) => {
-        if (response) {
-          return response.data as IClientsReviews[]
-        }
-        return []
-      }),
-      catchError((error) => {
-        console.error('No se eliminó el evento:', error);
-        return of([]);
-      })
-    );
+    if (!this.cachedReviews$) {
+      this.cachedReviews$ = this.http.get<IApiResponse<IClientsReviews[]>>(`${API_URL}/api/events/reviews`).pipe(
+        map((response) => {
+          if (response) {
+            return response.data as IClientsReviews[]
+          }
+          return []
+        }),
+        catchError((error) => {
+          console.error('No se cargaron las reseñas:', error);
+          // No se cachea el error: el próximo intento vuelve a consultar.
+          this.cachedReviews$ = undefined;
+          return of([]);
+        }),
+        shareReplay(1)
+      );
+    }
+    return this.cachedReviews$
   }
 }

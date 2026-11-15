@@ -5,6 +5,7 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { Router, RouterLink } from '@angular/router';
 import { CheckoutSummaryComponent } from '@components/checkout-summary/checkout-summary.component';
 import { TranslatePipe } from '@ngx-translate/core';
+import { AnalyticsService } from '@services/analytics.service';
 import { CartService } from '@services/cart.service';
 import { IBookingClientInfo } from '@shared/interfaces';
 
@@ -60,6 +61,8 @@ export class CheckoutFormComponent implements OnInit {
 
   private readonly destroyRef = inject(DestroyRef)
 
+  private readonly analyticsService = inject(AnalyticsService)
+
   ngOnInit(): void {
     this.checkValidators()
     this.drinksAmount = Math.ceil((this.booking()?.maxGuests || 4) / 4)
@@ -94,6 +97,11 @@ export class CheckoutFormComponent implements OnInit {
   public onProceedToNextStep() {
     if (this.form.valid) {
       this.cartService.updateClientInfo(this.form.value as IBookingClientInfo)
+      // Nunca se envían datos personales a GA4, solo flags del formulario.
+      this.analyticsService.addShippingInfo(this.cartService.gaItems(), {
+        requires_bill: !!this.form.value.requiredBill,
+        has_board_message: !!this.form.value.boardMessage,
+      })
       this.router.navigate(['/checkout/payment']);
     }
   }

@@ -4,6 +4,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 import { AppleEmojiPipe } from '@pipes/aple-emoji.pipe';
+import { AnalyticsService } from '@services/analytics.service';
 import { SeoService } from '@services/seo.service';
 import { BookingPicnicsService } from '@services/booking-picnics.service';
 import { BUSINESS_MAIL, BUSINESS_NUMBER } from '@shared/const';
@@ -22,6 +23,8 @@ export class BookingDetailComponent implements OnInit {
   private readonly route = inject(ActivatedRoute)
 
   private seoService = inject(SeoService)
+
+  private readonly analyticsService = inject(AnalyticsService)
 
   public bookingData = this.bookingService.bookingData()
 
@@ -48,6 +51,11 @@ export class BookingDetailComponent implements OnInit {
   }
 
   public callAction(action: 'date' | 'edit' | 'cancel' | 'whatsapp' | 'mail'): void {
+    this.analyticsService.logEvent('booking_action', {
+      action,
+      channel: action === 'mail' ? 'email' : 'whatsapp',
+      days_left: this.daysLeft,
+    })
     if (action == 'mail') {
       const email = BUSINESS_MAIL;
       const subject = encodeURIComponent('Consulta sobre reserva ' + this.bookingData?._id);

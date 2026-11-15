@@ -10,6 +10,7 @@ import { CostsTypes } from '@shared/enums';
 import { ICartAdditional, ICost } from '@shared/interfaces';
 import { ApiImageUrlPipe } from '@pipes/api-image-url.pipe';
 import { FormBuilder, FormsModule, ReactiveFormsModule } from '@angular/forms';
+import { debounceTime, distinctUntilChanged, filter, map } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { normalizeString } from 'src/app/core/functions/search';
 import { CartService } from '@services/cart.service';
@@ -135,11 +136,13 @@ export class AdditionalsComponent implements OnInit {
   }
 
   public selectCategory(id: string): void {
+    this.analyticsService.logEvent('filter_items', { filter_type: 'category', filter_value: id || 'all' });
     this.filterForm.get('costType')?.setValue(id || 'all');
   }
 
   public toggleTag(tag: string): void {
     const current: string[] = this.filterForm.get('tags')?.value || [];
+    this.analyticsService.logEvent('filter_items', { filter_type: 'tag', filter_value: tag, active: !current.includes(tag) });
     if (current.includes(tag)) {
       this.filterForm.get('tags')?.setValue(current.filter(t => t !== tag));
     } else {
@@ -155,7 +158,7 @@ export class AdditionalsComponent implements OnInit {
       title: `${additional?.name}`,
       description: additional?.meta || additional?.description
     })
-    this.analyticsService.viewItemEvent('additional', additional?.name || 'No name')
+    this.analyticsService.viewItem(this.analyticsService.additionalItem(additional))
     this.dialogRef = this.dialog.open(AdditionalDialogComponent, {
       data: additional,
       width: '1000px',
@@ -171,9 +174,6 @@ export class AdditionalsComponent implements OnInit {
         const cartAdditionals = this.cartService.additionals()
         const cartItem = cartAdditionals.find((item: ICartAdditional) => item.cost._id === additional._id)
         if (cartItem) {
-          this.analyticsService.addToCartEvent('additional', additional?.name || 'No name', {
-            item_quantity: result
-          })
           if (additional.multipleAllowed) {
             this.cartService.updateAdditionalQuantity(additional._id!, cartItem.quantity + result)
           } else {
@@ -212,6 +212,16 @@ export class AdditionalsComponent implements OnInit {
       .subscribe(_ => {
         this.filterCosts()
       })
+
+    this.filterForm.get('keyword')?.valueChanges.pipe(
+      debounceTime(1000),
+      map((value) => (value || '').trim()),
+      filter((value) => value.length >= 3),
+      distinctUntilChanged(),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe((searchTerm) => {
+      this.analyticsService.logEvent('search', { search_term: searchTerm })
+    })
   }
 
   private filterCosts(): void {

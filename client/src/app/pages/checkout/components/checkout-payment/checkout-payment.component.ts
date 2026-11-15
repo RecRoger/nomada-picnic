@@ -4,6 +4,7 @@ import { MatExpansionModule } from '@angular/material/expansion';
 import { ActivatedRoute, Router } from '@angular/router';
 import { LoaderComponent } from '@components/loader/loader.component';
 import { TranslatePipe } from '@ngx-translate/core';
+import { AnalyticsService } from '@services/analytics.service';
 import { BookingPicnicsService } from '@services/booking-picnics.service';
 import { CartService } from '@services/cart.service';
 import { NotificationService } from '@services/notification.service';
@@ -55,6 +56,7 @@ export class CheckoutPaymentComponent implements OnInit {
   private bookingService = inject(BookingPicnicsService);
   private notificationService = inject(NotificationService);
   private fb = inject(FormBuilder);
+  private analyticsService = inject(AnalyticsService);
 
   readonly booking = this.cartService.booking;
   readonly totalAmount = this.cartService.totalAmount;
@@ -109,6 +111,11 @@ export class CheckoutPaymentComponent implements OnInit {
       if (params['error']) {
         this.showErrorAlert.set(true)
         this.errorId = params['picnicId']
+        this.analyticsService.logEvent('payment_failed', {
+          picnic_id: params['picnicId'],
+          currency: 'USD',
+          value: this.totalAmount(),
+        })
       }
     })
   }
@@ -120,9 +127,17 @@ export class CheckoutPaymentComponent implements OnInit {
   async onPay(): Promise<void> {
     if (this.form.valid) {
       this.loadPayment = true
+      const payMethod = this.form.get('payMethod')!.value as string
+      const paymentOption = this.form.get('paymentOption')!.value as string
+      // Se capturan antes de que el carrito se limpie.
+      const items = this.cartService.gaItems()
+      const amountDueNow = paymentOption === PaymentTypes.DEPOSIT ? this.totalAmount() / 2 : this.totalAmount()
+
+      this.analyticsService.addPaymentInfo(items, payMethod, paymentOption)
+
       this.bookingService.saveBooking(
-        this.form.get('payMethod')!.value as string,
-        this.form.get('paymentOption')!.value as string,
+        payMethod,
+        paymentOption,
         this.errorId
       ).pipe(catchError((err) => {
         this.loadPayment = false
@@ -130,7 +145,10 @@ export class CheckoutPaymentComponent implements OnInit {
         throw err
       })).subscribe(resp => {
         if (resp) {
-          if (this.form.get('payMethod')!.value !== PaymentMethods.MP) {
+          this.analyticsService.bookingCreated(items, payMethod, paymentOption, amountDueNow)
+          if (payMethod === PaymentMethods.MP) {
+            this.analyticsService.savePendingPurchase(items, payMethod, paymentOption, amountDueNow)
+          } else {
             this.cartService.clearCart()
           }
           window.location.href = resp;

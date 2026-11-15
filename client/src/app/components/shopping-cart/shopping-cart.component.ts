@@ -62,11 +62,7 @@ export class ShoppingCartComponent {
 
   public goToCheckout(): void {
     this.cartService.closeCart()
-    this.analyticsService.logEvent('begin_checkout', {
-      package_name: this.cartService.booking()?.package?.name,
-      items_count: this.cartService.totalItems(),
-      price_total: this.cartService.totalAmount()
-    })
+    this.analyticsService.beginCheckout(this.cartService.gaItems())
     this.router.navigate(['/checkout'])
   }
 }

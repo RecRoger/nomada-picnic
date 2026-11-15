@@ -3,6 +3,7 @@ import { Component, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 import { AppleEmojiPipe } from '@pipes/aple-emoji.pipe';
+import { AnalyticsService } from '@services/analytics.service';
 import { CartService } from '@services/cart.service';
 import { BUSINESS_NUMBER } from '@shared/const';
 
@@ -25,6 +26,7 @@ export class CheckoutConfirmationComponent {
   private cartService = inject(CartService);
   private route = inject(ActivatedRoute);
   private router = inject(Router);
+  private analyticsService = inject(AnalyticsService);
 
   public bookingDetails = signal<IPicnicConfirmationDetails>({
     bookingNumber: '',
@@ -54,6 +56,8 @@ export class CheckoutConfirmationComponent {
           location: placeName.replaceAll('_', ' '),
           experienceName: packageName.replaceAll('_', ' ')
         })
+        // Antes de limpiar el carrito: sus items son el respaldo si no se guardó el pending purchase.
+        this.analyticsService.trackPurchaseOnce(picnicId as string, this.cartService.gaItems())
         this.cartService.clearCart()
       } else {
         this.router.navigate(['/checkout/payment'])
@@ -62,6 +66,10 @@ export class CheckoutConfirmationComponent {
   }
 
   public openWhatsApp(): void {
+    this.analyticsService.logEvent('click_contact', {
+      channel: 'whatsapp',
+      origin: 'checkout_confirmation'
+    })
     let message = `¡Hola! Mi nombre es ${this.bookingDetails()?.completeName} y tengo algunas dudas sobre mi reserva de ${this.bookingDetails().experienceName} bajo el numero de reserva ${this.bookingDetails().bookingNumber}`;
     const encodedMessage = encodeURIComponent(message);
     const whatsappUrl = `https://wa.me/${BUSINESS_NUMBER}?text=${encodedMessage}`;

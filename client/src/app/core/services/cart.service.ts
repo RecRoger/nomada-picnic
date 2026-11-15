@@ -4,7 +4,7 @@ import { Injectable, signal, computed, inject, effect, PLATFORM_ID } from '@angu
 import { MatDialog } from '@angular/material/dialog';
 import { PriceDisclaimerComponent } from '@components/price-disclaimer/price-disclaimer.component';
 import { API_URL } from '@constants/api-url';
-import { AnalyticsService } from '@services/analytics.service';
+import { AnalyticsService, IGaItem } from '@services/analytics.service';
 import { CostsService } from '@services/costs.service';
 import { PackagesService } from '@services/packages.service';
 import { IBookingCart, IBookingClientInfo, ICartAdditional, ICost, IPicnicBooking } from '@shared/interfaces';
@@ -129,6 +129,12 @@ export class CartService {
 
   /** Elimina la reserva de picnic del carrito */
   removeBooking() {
+    const booking = this.cartState().booking;
+    if (booking?.package) {
+      this.analyticsService.removeFromCart(
+        this.analyticsService.packageItem(booking.package, booking.basePrice ?? 0, booking.minGuests, booking.maxGuests)
+      );
+    }
     this.cartState.update((state) => ({
       ...state,
       booking: null,
@@ -137,6 +143,7 @@ export class CartService {
 
   /** Agrega un adicional o incrementa su cantidad */
   addAdditional(newAdditional: ICost, quantity: number) {
+    this.analyticsService.addToCart(this.analyticsService.additionalItem(newAdditional, quantity));
     this.cartState.update((state) => {
       const existingIndex = state.additionals.findIndex(
         (a) => a.cost._id === newAdditional._id
@@ -148,7 +155,7 @@ export class CartService {
         const current = updatedAdditionals[existingIndex];
         updatedAdditionals[existingIndex] = {
           ...current,
-          totalPrice: current.cost.finalPrice! * current.quantity + quantity,
+          totalPrice: current.cost.finalPrice! * (current.quantity + quantity),
           quantity: current.quantity + quantity,
         };
       } else {
@@ -171,6 +178,16 @@ export class CartService {
       return;
     }
 
+    const current = this.cartState().additionals.find((a) => a.cost._id === additionalCostId);
+    if (current && quantity !== current.quantity) {
+      const item = this.analyticsService.additionalItem(current.cost, Math.abs(quantity - current.quantity));
+      if (quantity > current.quantity) {
+        this.analyticsService.addToCart(item);
+      } else {
+        this.analyticsService.removeFromCart(item);
+      }
+    }
+
     this.cartState.update((state) => ({
       ...state,
       additionals: state.additionals.map((a) =>
@@ -185,6 +202,10 @@ export class CartService {
 
   /** Remueve completamente un adicional */
   removeAdditional(additionalCostId: string) {
+    const current = this.cartState().additionals.find((a) => a.cost._id === additionalCostId);
+    if (current) {
+      this.analyticsService.removeFromCart(this.analyticsService.additionalItem(current.cost, current.quantity));
+    }
     this.cartState.update((state) => ({
       ...state,
       additionals: state.additionals.filter(
@@ -233,16 +254,18 @@ export class CartService {
     });
   }
 
+  /** Contenido actual del carrito como items de ecommerce de GA4. */
+  public gaItems(): IGaItem[] {
+    return this.analyticsService.cartItems(this.booking(), this.additionals());
+  }
+
   // --- CONTROLES DE UI ---
   public toggleDetails(forceClose?: boolean): void {
     this.showDetails.update((val) => forceClose ?? !val);
   }
 
   public openCart(): void {
-    this.analyticsService.logEvent('view_cart', {
-      items_count: this.totalItems(),
-      price_total: this.totalAmount()
-    })
+    this.analyticsService.viewCart(this.gaItems());
     this.isOpen.set(true);
   }
 

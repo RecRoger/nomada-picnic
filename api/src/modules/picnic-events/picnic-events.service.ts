@@ -2,7 +2,10 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { PicnicEvent, PicnicEventDocument } from 'src/common/database/schemas/picnic-events.schema';
+import { GoogleReviewsCache, GoogleReviewsCacheDocument, ICachedReview } from 'src/common/database/schemas/google-reviews-cache.schema';
 import { PicnicEventDto } from 'src/common/models/picnic-events.dto';
+
+const REVIEWS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class PicnicEventsService {
@@ -12,9 +15,15 @@ export class PicnicEventsService {
 
   private readonly apiKey = process.env['GOOGLE_MAPS_API_KEY'];
 
+  private memoryCache: { reviews: ICachedReview[]; fetchedAt: Date } | null = null;
+
+  private inFlightReviews: Promise<ICachedReview[]> | null = null;
+
   constructor(
     @InjectModel(PicnicEvent.name)
     private readonly eventModel: Model<PicnicEventDocument>,
+    @InjectModel(GoogleReviewsCache.name)
+    private readonly reviewsCacheModel: Model<GoogleReviewsCacheDocument>,
   ) { }
 
   async findEvents(query: string): Promise<PicnicEventDto[]> {
@@ -81,9 +90,67 @@ export class PicnicEventsService {
     return true;
   }
 
-  async getReviews(): Promise<any> {
-    this.logger.log(`[getReviews]`);
-    const url = `https://places.googleapis.com/v1/places/${this.placeId}?fields=reviews,rating,userRatingCount&key=${this.apiKey}&languageCode=es`;
+  /**
+   * Reseñas de Google con caché en dos niveles (memoria + Mongo), refrescadas como
+   * mucho una vez por semana. Cada llamada a Places con `reviews` se factura en el
+   * SKU Enterprise + Atmosphere; sin caché, cada visita a la home era una llamada paga.
+   */
+  async getReviews(): Promise<ICachedReview[]> {
+    if (this.memoryCache && this.isFresh(this.memoryCache.fetchedAt)) {
+      return this.memoryCache.reviews;
+    }
+    // Varios requests simultáneos en la misma instancia comparten una sola carga.
+    if (!this.inFlightReviews) {
+      this.inFlightReviews = this.loadReviews().finally(() => {
+        this.inFlightReviews = null;
+      });
+    }
+    return this.inFlightReviews;
+  }
+
+  private async loadReviews(): Promise<ICachedReview[]> {
+    if (!this.placeId || !this.apiKey) {
+      throw new Error('Faltan GOOGLE_PLACE_ID o GOOGLE_MAPS_API_KEY para consultar las reseñas');
+    }
+
+    // Mongo sobrevive a los arranques en frío de Cloud Run y se comparte entre instancias.
+    const cached = await this.reviewsCacheModel.findOne({ placeId: this.placeId }).lean().exec();
+    if (cached && this.isFresh(cached.fetchedAt)) {
+      this.memoryCache = { reviews: cached.reviews, fetchedAt: cached.fetchedAt };
+      return cached.reviews;
+    }
+
+    let reviews: ICachedReview[];
+    try {
+      reviews = await this.fetchGoogleReviews();
+    } catch (err) {
+      if (cached) {
+        this.logger.error(
+          `[getReviews] Falló Google, se sirve la caché vencida del ${cached.fetchedAt.toISOString()}: ${err.message}`,
+          err.stack,
+        );
+        this.memoryCache = { reviews: cached.reviews, fetchedAt: cached.fetchedAt };
+        return cached.reviews;
+      }
+      throw err;
+    }
+
+    const fetchedAt = new Date();
+    this.memoryCache = { reviews, fetchedAt };
+    try {
+      await this.reviewsCacheModel
+        .findOneAndUpdate({ placeId: this.placeId }, { reviews, fetchedAt }, { upsert: true })
+        .exec();
+    } catch (err) {
+      // La llamada ya se pagó: se devuelven las reseñas igual y quedan en memoria.
+      this.logger.error(`[getReviews] No se pudo guardar la caché en Mongo: ${err.message}`, err.stack);
+    }
+    return reviews;
+  }
+
+  private async fetchGoogleReviews(): Promise<ICachedReview[]> {
+    this.logger.log('[getReviews] Consultando Google Places (llamada facturable)');
+    const url = `https://places.googleapis.com/v1/places/${this.placeId}?fields=reviews&key=${this.apiKey}&languageCode=es`;
 
     const response = await fetch(url, {
       headers: {
@@ -97,7 +164,8 @@ export class PicnicEventsService {
 
     const data = await response.json();
     this.logger.log(`[getReviews] total count: ${data.reviews?.length}`);
-    const reviews = data.reviews?.filter((review: any) => review.rating >= 4)
+    const reviews: ICachedReview[] = (data.reviews || [])
+      .filter((review: any) => review.rating >= 4)
       .filter((review: any) => review.text?.text && review.text.text.trim().length > 0)
       .map((review: any) => ({
         authorName: review.authorAttribution?.displayName,
@@ -107,7 +175,11 @@ export class PicnicEventsService {
         relativePublishTimeDescription: review.relativePublishTimeDescription,
         publishTime: review.publishTime,
       }));
-    this.logger.log(`[getReviews] count: ${reviews?.length}`);
-    return reviews || [];
+    this.logger.log(`[getReviews] count: ${reviews.length}`);
+    return reviews;
+  }
+
+  private isFresh(fetchedAt: Date): boolean {
+    return Date.now() - new Date(fetchedAt).getTime() < REVIEWS_TTL_MS;
   }
 }

@@ -184,7 +184,9 @@ export class PlacesMapComponent implements OnInit {
       title: `Picnics en ${place?.name}`,
       description: place?.meta || place?.description
     })
-    this.analyticsService.viewItemEvent('place', place?.name || 'No name')
+    if (place) {
+      this.analyticsService.viewItem(this.analyticsService.placeItem(place))
+    }
     this.dialogRef = this.dialog.open(PlaceDialogComponent, {
       data: place,
       width: '1200px',
@@ -199,7 +201,11 @@ export class PlacesMapComponent implements OnInit {
         this.cartService.updateBookingDetails({
           place
         })
-        this.analyticsService.addToCartEvent('place', place?.name || 'No name')
+        // Los lugares no tienen precio: se miden con un evento propio, no como producto del carrito.
+        this.analyticsService.logEvent('select_place', {
+          place_id: place?._id,
+          place_name: place?.name,
+        })
         this.router.navigate(['/picnics'])
       } else {
         this.router.navigate(['/places'], {

@@ -49,27 +49,53 @@
         <table class="pricing-table">
           <tbody>
             <tr>
+              <td>
+                @if(!isUsd()) {
+                  <p class="exchange-value">
+                    {{'CHECKOUT.PAYMENT.EXCHANGE.VALUE_LABEL' | translate}}
+                    <span class="exchange-value--amount">
+                      {{ 1 | customCurrency:undefined:true }} = {{1 | customCurrency:'USD':false:0 }}
+                    </span>
+                  </p>
+                }
+              </td>
+              <td>
+                <app-currency-selector></app-currency-selector>
+              </td>
+            </tr>
+            <tr>
               <td>{{bookingData?.package.name}} ({{bookingData?.maxGuest}} {{'COMMON.PEOPLE' | translate}})</td>
-              <td class="text-bold">{{bookingData?.basePrice | currency: 'US$ ':'code':'1.0-2'}}</td>
+              <td class="text-bold">
+                {{bookingData?.basePrice | customCurrency}} 
+                @if(!isUsd()) {<span class="exchange-price">{{bookingData?.basePrice | customCurrency:'USD'}} </span>}
+              </td>
             </tr>
 
             @for (item of additionals; track $index) {
               <tr>
                 <td>{{item.cost.name}}</td>
-                <td class="text-bold money-data">{{item.totalPrice | currency: 'US$ ':'code':'1.0-2'}}</td>
+                <td class="text-bold money-data">{{item.totalPrice | customCurrency}} 
+                  @if(!isUsd()) {<span class="exchange-price">{{item.totalPrice | customCurrency:'USD'}} </span>}
+                </td>
               </tr>
             }
-            <tr class="row-subtotal">
+            <tr>
               <td>{{'COMMON.SUBTOTAL' | translate}}</td>
-              <td class="text-bold money-data">{{bookingData?.totalAmount  | currency: 'US$ ':'code':'1.0-2'}}</td>
+              <td class="text-bold money-data">{{bookingData?.totalAmount  | customCurrency}} 
+                @if(!isUsd()) {<span class="exchange-price">{{bookingData?.totalAmount  | customCurrency:'USD'}} </span>}
+              </td>
             </tr>
-            <tr class="row-highlight-blue">
+            <tr class="row-total row-highlight-blue">
               <td>{{'COMMON.PAID_TOTAL' | translate}}</td>
-              <td class="text-bold color-blue money-data">{{bookingData?.paidAmount  | currency: 'US$ ':'code':'1.0-2'}}</td>
+              <td class="text-bold color-blue money-data">{{bookingData?.paidAmount  | customCurrency}} 
+                @if(!isUsd()) {<span class="exchange-price">{{bookingData?.paidAmount  | customCurrency:'USD'}} </span>}
+              </td>
             </tr>
             <tr class="row-highlight-dark">
               <td>{{'COMMON.PENDING_TOTAL' | translate}}</td>
-              <td class="text-bold color-dark money-data">{{bookingData?.pendingAmount  | currency: 'US$ ':'code':'1.0-2'}}</td>
+              <td class="text-bold color-dark money-data">{{bookingData?.pendingAmount  | customCurrency}} 
+                @if(!isUsd() && bookingData?.pendingAmount) {<span class="exchange-price">{{bookingData?.pendingAmount  | customCurrency:'USD'}} </span>}
+              </td>
             </tr>
           </tbody>
         </table>

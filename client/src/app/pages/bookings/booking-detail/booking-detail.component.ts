@@ -1,5 +1,5 @@
-import { CommonModule } from '@angular/common';
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { CommonModule, DatePipe, SlicePipe, TitleCasePipe } from '@angular/common';
+import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
@@ -8,15 +8,20 @@ import { AnalyticsService } from '@services/analytics.service';
 import { SeoService } from '@services/seo.service';
 import { BookingPicnicsService } from '@services/booking-picnics.service';
 import { BUSINESS_MAIL, BUSINESS_NUMBER } from '@shared/const';
+import { CurrencySelectorComponent } from '@components/currency-selector/currency-selector.component';
+import { CustomCurrencyPipe } from '@pipes/custom-currency.pipe';
+import { CurrencyService } from '@services/currency.service';
 
 @Component({
   selector: 'app-booking-detail',
-  imports: [CommonModule, TranslatePipe, MatIconModule, AppleEmojiPipe],
+  imports: [DatePipe, TitleCasePipe, SlicePipe, TranslatePipe, MatIconModule, AppleEmojiPipe, CustomCurrencyPipe, CurrencySelectorComponent],
   templateUrl: './booking-detail.component.html',
   styleUrl: './booking-detail.component.scss'
 })
 export class BookingDetailComponent implements OnInit {
   private readonly bookingService = inject(BookingPicnicsService)
+
+  private currencyService = inject(CurrencyService)
 
   private readonly router = inject(Router)
 
@@ -38,7 +43,8 @@ export class BookingDetailComponent implements OnInit {
 
   public weather = signal('10')
 
-  // http://localhost:4200/bookings/6aa20640401be9bbb00a0182
+  protected readonly isUsd = computed(() => this.currencyService.currentCurrency() === 'USD');
+
   async ngOnInit(): Promise<void> {
     this.seoService.setNoIndex()
 

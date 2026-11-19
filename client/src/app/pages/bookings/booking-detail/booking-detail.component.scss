@@ -341,26 +341,57 @@
     color: var(--color-text-dark);
   }
 
-  .row-subtotal td {
-    border-bottom: 1px solid var(--color-outline);
-    padding-bottom: 1.3rem;
+  .exchange {
+    &-value {
+      margin: 0;
+      font-size: 0.75rem;
+      color: var(--color-soft-gray);
+      &--amount {
+        font-family: var(--font-money);
+        display: block;
+        white-space: nowrap;
+        @include u.style-up-to(tablet) {
+          display: inline-block;
+        }
+      }
+    }
+
+    &-price {
+      display: block;
+      font-size: 0.75rem;
+      color: var(--color-soft-gray);
+      font-family: var(--font-money);
+    }
+  }
+
+  .row {
+    &-subtotal {
+      td {
+        padding-bottom: 1.3rem;
+      }
+    }
+    &-total {
+      td {
+        border-top: 1px solid var(--color-outline);
+        padding-top: 1.3rem;
+      }
+    }
+    &-highlight-blue td {
+      padding-top: 1rem;
+      &.color-blue {
+        color: var(--color-brand-blue);
+      }
+    }
+    &-highlight-dark td {
+      // padding: 0rem 0 1rem;
+      font-size: 1.2rem;
+      color: var(--color-text-dark);
+      font-weight: 700;
+    }
   }
 
   .money-data {
     font-family: var(--font-money);
-  }
-
-  .row-highlight-blue td {
-    padding-top: 1rem;
-    &.color-blue {
-      color: var(--color-brand-blue);
-    }
-  }
-  .row-highlight-dark td {
-    // padding: 0rem 0 1rem;
-    font-size: 1.2rem;
-    color: var(--color-text-dark);
-    font-weight: 700;
   }
 }
 

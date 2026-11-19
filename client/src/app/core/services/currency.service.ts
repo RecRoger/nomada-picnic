@@ -1,7 +1,7 @@
 import { isPlatformBrowser } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { computed, inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
-import { catchError, forkJoin, of } from 'rxjs';
+import { catchError, forkJoin, of, tap } from 'rxjs';
 
 export type CurrencyCode = 'USD' | 'ARS' | 'BRL';
 
@@ -43,6 +43,7 @@ export class CurrencyService {
   readonly activeConfig = computed(() => this.currencies()[this.currentCurrency()]);
 
   constructor() {
+    this.fetchExchangeRates()
     if (this.isBrowser) {
       const savedCurrency = localStorage.getItem('nomada_currency') as CurrencyCode;
       if (savedCurrency && this.currencies()[savedCurrency]) {
@@ -67,6 +68,7 @@ export class CurrencyService {
 
   fetchExchangeRates(): void {
     const ars$ = this.http.get<DolarApiResponse>('https://dolarapi.com/v1/dolares/oficial').pipe(
+      tap(resp => console.log(resp)),
       catchError(err => {
         console.error('Error al obtener cotización ARS:', err);
         return of(null);

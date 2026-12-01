@@ -171,11 +171,9 @@ export class PlacesMapComponent implements OnInit {
     });
   }
 
-  // public checkPlace(id: string): void {
-  //   const place = this.placesList.find(place => place._id === id)
-  //   this.location.replaceState(`/places/${urlParameter(place?.name)}`)
-  //   this.openModal(place)
-  // }
+  public checkPlace(marker: any): void {
+    this.router.navigate([this.getItemUrl(marker.label)])
+  }
 
   public openModal(place?: IPlace): void {
     this.seoService.setSeoData({

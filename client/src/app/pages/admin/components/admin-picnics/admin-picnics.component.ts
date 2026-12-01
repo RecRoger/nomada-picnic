@@ -9,7 +9,7 @@ import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatSort, MatSortModule, Sort } from '@angular/material/sort';
 import { MatTableDataSource, MatTableModule } from '@angular/material/table';
 import { PicnicEditionDialogComponent } from '@components/picnic-edition-dialog/picnic-edition-dialog.component';
-import { PicnicsService } from '@services/picnics.service';
+import { IPicnicEditionResult, PicnicsService } from '@services/picnics.service';
 import { PaymentMethods } from '@shared/enums';
 import { IPicnicDetail } from '@shared/interfaces/picnic-detail.interface';
 
@@ -104,11 +104,19 @@ export class AdminPicnicsComponent implements OnInit {
     this.loadPicnics();
   }
 
-  editPicnic(id: string, picnic: FormData): void {
-    this.picnicsService.editPicnic(id, picnic).subscribe(resp => {
-      if (resp) {
-        this.loadPicnics()
-      }
+  editPicnic(id: string, picnic: IPicnicEditionResult): void {
+    this.picnicsService.editPicnic(id, picnic).subscribe({
+      next: (resp) => {
+        if (resp) {
+          this.snackBar.open('Reserva actualizada', 'Cerrar', { duration: 3000 });
+          this.loadPicnics()
+        }
+      },
+      error: (err) => {
+        const message = err?.error?.message;
+        const detail = Array.isArray(message) ? message.join(', ') : message;
+        this.snackBar.open(`Error al guardar la reserva${detail ? ': ' + detail : ''}`, 'Cerrar', { duration: 6000 });
+      },
     })
   }
 
@@ -122,7 +130,7 @@ export class AdminPicnicsComponent implements OnInit {
       maxHeight: '90vh',
     });
 
-    dialogRef.afterClosed().subscribe(result => {
+    dialogRef.afterClosed().subscribe((result?: IPicnicEditionResult) => {
       if (result) {
         this.editPicnic(picnic._id, result)
       }

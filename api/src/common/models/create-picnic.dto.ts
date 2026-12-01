@@ -324,4 +324,38 @@ export class UpdatePicnicDto extends PartialType(CreatePicnicDto) {
   })
   @IsOptional()
   status: BookingStatus
+
+  @ApiPropertyOptional({
+    description: 'ID del lugar de la reserva',
+    example: '65f1a2b3c4d5e6f7a8b9c0d4',
+  })
+  @IsMongoId()
+  @IsOptional()
+  placeId?: string;
+
+  @ApiPropertyOptional({
+    description: 'ID del tipo de evento de la reserva',
+    example: '65f1a2b3c4d5e6f7a8b9c0d3',
+  })
+  @IsMongoId()
+  @IsOptional()
+  eventId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Mínimo del rango de invitados. Si el rango cambia, se recalculan los montos.',
+    example: 5,
+  })
+  @IsNumber()
+  @Min(1)
+  @IsOptional()
+  minGuest?: number;
+
+  @ApiPropertyOptional({
+    description: 'Máximo del rango de invitados. Si el rango cambia, se recalculan los montos.',
+    example: 6,
+  })
+  @IsNumber()
+  @Min(1)
+  @IsOptional()
+  maxGuest?: number;
 }

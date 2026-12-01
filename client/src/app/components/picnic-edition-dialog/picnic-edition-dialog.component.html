@@ -7,7 +7,7 @@
     <ul>
       <li>id: {{picnic._id}}</li>
       <li>
-        Numero de personas: {{picnic.maxGuest}}
+        Numero de personas: {{picnic.minGuest}}{{picnic.minGuest !== picnic.maxGuest ? '–' + picnic.maxGuest : ''}}
       </li>
       <li>
         Tasa de cambio hoy: ${{DOLLAR_VALUE | number}}
@@ -31,7 +31,102 @@
         <mat-label>Hora del evento</mat-label>
         <input matInput type="time" formControlName="eventTime">
       </mat-form-field>
+
+      <mat-form-field class="long">
+        <mat-label>Cantidad de personas</mat-label>
+        <mat-select formControlName="priceGroup">
+          @for (group of guestGroups(); track group.key) {
+            <mat-option [value]="group.key">{{ groupLabel(group) }}</mat-option>
+          }
+        </mat-select>
+        <mat-hint>Cambiar el rango recalcula el precio base con la configuración actual del paquete.</mat-hint>
+      </mat-form-field>
+
+      <mat-form-field>
+        <mat-label>Lugar</mat-label>
+        <mat-select formControlName="placeId">
+          @for (place of places(); track place._id) {
+            <mat-option [value]="place._id">{{ place.name }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field>
+        <mat-label>Tipo de evento</mat-label>
+        <mat-select formControlName="eventId">
+          @for (event of events(); track event._id) {
+            <mat-option [value]="event._id">{{ event.name }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
     </div>
+
+    <section class="additionals">
+      <h4>Adicionales</h4>
+      @if (additionalsView().length) {
+        <ul class="additionals-list">
+          @for (add of additionalsView(); track add.costId) {
+            <li class="additional-row">
+              <span class="additional-name">
+                {{ add.name }}
+                @if (add.isNew) { <span class="badge">nuevo</span> }
+                <small>{{ add.unitPrice | currency }} c/u</small>
+              </span>
+              <span class="quantity">
+                <button mat-icon-button type="button" aria-label="Restar"
+                  [disabled]="!add.multipleAllowed || add.quantity <= 1" (click)="changeQuantity(add.costId, -1)">
+                  <mat-icon>remove</mat-icon>
+                </button>
+                <span>{{ add.quantity }}</span>
+                <button mat-icon-button type="button" aria-label="Sumar"
+                  [disabled]="!add.multipleAllowed" (click)="changeQuantity(add.costId, 1)">
+                  <mat-icon>add</mat-icon>
+                </button>
+              </span>
+              <span class="subtotal">{{ add.unitPrice * add.quantity | currency }}</span>
+              <button mat-icon-button type="button" aria-label="Eliminar adicional" (click)="removeAdditional(add.costId)">
+                <mat-icon>delete</mat-icon>
+              </button>
+            </li>
+          }
+        </ul>
+      } @else {
+        <p class="empty">La reserva no tiene adicionales.</p>
+      }
+
+      <div class="add-row">
+        <mat-form-field class="add-select">
+          <mat-label>Agregar adicional</mat-label>
+          <mat-select [formControl]="newAdditionalControl">
+            @for (cost of additionalsCatalog(); track cost._id) {
+              <mat-option [value]="cost._id">{{ cost.name }} — {{ cost.finalPrice ?? 0 | currency }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field class="add-quantity">
+          <mat-label>Cantidad</mat-label>
+          <input matInput type="number" min="1" [formControl]="newQuantityControl"
+            [readonly]="newAdditionalCost() && !newAdditionalCost()!.multipleAllowed">
+          @if (newAdditionalCost() && !newAdditionalCost()!.multipleAllowed) {
+            <mat-hint>Solo 1 unidad</mat-hint>
+          }
+        </mat-form-field>
+        <button class="add-button" type="button" [disabled]="!newAdditionalCost()" (click)="addAdditional()">Agregar</button>
+      </div>
+    </section>
+
+    @if (preview(); as p) {
+      <div class="price-preview">
+        <strong>Nuevos montos al guardar</strong>
+        <ul>
+          <li>Total: {{ p.total | currency }} = ${{ (p.total * DOLLAR_VALUE) | number:'1.0-0' }}</li>
+          <li>Seña (50%): {{ p.deposit | currency }}</li>
+          <li>Abonado: {{ p.paid | currency }} (no cambia)</li>
+          <li>Pendiente: {{ p.pending | currency }} = ${{ (p.pending * DOLLAR_VALUE) | number:'1.0-0' }}</li>
+        </ul>
+      </div>
+    }
+
     <div class="form-grid" formGroupName="clientInfo">
       <mat-form-field>
         <mat-label>Mensaje de la pizarra</mat-label>
@@ -40,6 +135,14 @@
       <mat-form-field>
         <mat-label>Nombre del homenajeado</mat-label>
         <input matInput type="text" formControlName="honoredName">
+      </mat-form-field>
+      <mat-form-field class="long">
+        <mat-label>Bebidas de cortesía</mat-label>
+        <mat-select formControlName="giftDrinks" multiple>
+          @for (drink of drinkOptions; track drink.value) {
+            <mat-option [value]="drink.value">{{ drink.label }}</mat-option>
+          }
+        </mat-select>
       </mat-form-field>
       <mat-form-field class="long">
         <mat-label>Comentarios</mat-label>
@@ -71,8 +174,8 @@
       <mat-form-field>
         <mat-label>Forma de pago</mat-label>
         <mat-select formControlName="paymentMethod">
-          @for (option of PAY_METHODS; track $index) {
-            <mat-option [value]="option">{{option}}</mat-option>
+          @for (option of PAY_METHODS; track option.value) {
+            <mat-option [value]="option.value">{{option.label}}</mat-option>
           }
         </mat-select>
       </mat-form-field>
@@ -88,6 +191,6 @@
   </form>
 
   <div class="c-picnic-edition-dialog--actions">
-    <button class="save-button" type="button" [mat-dialog-close]="form.value">Guardar</button>
+    <button class="save-button" type="button" [disabled]="form.invalid" (click)="save()">Guardar</button>
   </div>
 </div>

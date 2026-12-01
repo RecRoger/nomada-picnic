@@ -6,6 +6,18 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "start:client"],
       "port": 4200
+    },
+    {
+      "name": "api",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "start:api"],
+      "port": 8080
+    },
+    {
+      "name": "client-local-api",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "start:proxy"],
+      "port": 4200
     }
   ]
 }

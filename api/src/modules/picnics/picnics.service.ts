@@ -148,30 +148,78 @@ export class PicnicsService {
       throw new NotFoundException(`ID no válido: ${id}`);
     }
 
-    const currentPicnic = await this.picnicsModel.findById(id).select('status totalAmount').exec();
+    const currentPicnic = await this.picnicsModel
+      .findById(id)
+      .select('status totalAmount paidAmount depositAmount basePrice additionals minGuest maxGuest package')
+      .exec();
 
     if (!currentPicnic) {
       throw new NotFoundException(`Picnic con ID ${id} no encontrado`);
     }
     const previousStatus = currentPicnic.status;
+    const dto = updatePicnicDto;
+
+    const minGuest = dto.minGuest ?? currentPicnic.minGuest;
+    const maxGuest = dto.maxGuest ?? currentPicnic.maxGuest;
+    const guestsChanged = minGuest !== currentPicnic.minGuest || maxGuest !== currentPicnic.maxGuest;
+
+    let basePrice = currentPicnic.basePrice;
+    let totalAmount = currentPicnic.totalAmount;
+    let depositAmount = dto.depositAmount ?? currentPicnic.depositAmount;
+    let status = dto.status ?? previousStatus;
+    const paidAmount = dto.paidAmount ?? currentPicnic.paidAmount ?? 0;
+
+    const editedAdditionals = dto.additionals
+      ? await this.resolveEditedAdditionals(currentPicnic.additionals || [], dto.additionals)
+      : null;
+    const additionalsChanged = !!editedAdditionals?.changed;
+
+    if (guestsChanged || additionalsChanged) {
+      if (guestsChanged) {
+        if (minGuest > maxGuest) {
+          throw new BadRequestException('La cantidad mínima de invitados no puede ser mayor a la máxima');
+        }
+        // Mismo cálculo que createPicnic: precio actual del paquete para el rango elegido.
+        const pkgPrice = await this.picnicPackageService.getPackagePrice(currentPicnic.package.toString(), maxGuest);
+        basePrice = pkgPrice.price;
+      }
+      const finalAdditionals = additionalsChanged ? editedAdditionals!.additionals : currentPicnic.additionals || [];
+      const additionalsTotal = finalAdditionals.reduce((sum, add) => sum + (add.totalPrice || 0), 0);
+      totalAmount = basePrice + additionalsTotal;
+      depositAmount = totalAmount * 0.5;
+      // Con el abonado fijo, el saldo puede cambiar: el estado de pago se ajusta solo.
+      if (status === BookingStatus.PAID || status === BookingStatus.PARTIALLY_PAID) {
+        status = paidAmount >= totalAmount ? BookingStatus.PAID : BookingStatus.PARTIALLY_PAID;
+      }
+    }
 
     const updates = {
-      eventDate: updatePicnicDto.eventDate,
-      eventTime: updatePicnicDto.eventTime,
-      depositAmount: updatePicnicDto.depositAmount,
-      paidAmount: updatePicnicDto.paidAmount,
-      pendingAmount: Number(currentPicnic.totalAmount) - Number(updatePicnicDto.paidAmount),
-      paymentOption: updatePicnicDto.paymentOption,
-      paymentMethod: updatePicnicDto.paymentMethod,
-      status: updatePicnicDto.status,
-      'clientInfo.boardMessage': updatePicnicDto.clientInfo.boardMessage,
-      'clientInfo.honoredName': updatePicnicDto.clientInfo.honoredName,
-      'clientInfo.comments': updatePicnicDto.clientInfo.comments,
+      eventDate: dto.eventDate,
+      eventTime: dto.eventTime,
+      place: dto.placeId,
+      event: dto.eventId,
+      minGuest,
+      maxGuest,
+      basePrice,
+      additionals: additionalsChanged ? editedAdditionals!.additionals : undefined,
+      totalAmount,
+      depositAmount,
+      paidAmount,
+      pendingAmount: Math.max(0, totalAmount - paidAmount),
+      paymentOption: dto.paymentOption,
+      paymentMethod: dto.paymentMethod,
+      status,
+      'clientInfo.boardMessage': dto.clientInfo?.boardMessage,
+      'clientInfo.honoredName': dto.clientInfo?.honoredName,
+      'clientInfo.giftDrinks': dto.clientInfo?.giftDrinks,
+      'clientInfo.comments': dto.clientInfo?.comments,
     }
+    // Los campos que no vinieron en el request no se tocan.
+    const definedUpdates = Object.fromEntries(Object.entries(updates).filter(([, value]) => value !== undefined));
 
 
     const updatedPicnic = await this.picnicsModel
-      .findByIdAndUpdate(id, { $set: updates }, { new: true })
+      .findByIdAndUpdate(id, { $set: definedUpdates }, { new: true })
       .populate<{ package: IPicnicPackage }>('package', 'name description includedItems')
       .populate<{ event: IPicnicEvent }>('event', 'name')
       .populate<{ place: IPlace }>('place', 'name address location mapsLink')
@@ -185,12 +233,54 @@ export class PicnicsService {
       throw new NotFoundException(`Picnic con ID ${id} no encontrado para actualizar`);
     }
 
-    if (previousStatus == BookingStatus.PENDING && [BookingStatus.PAID, BookingStatus.PARTIALLY_PAID].includes(updatePicnicDto.status) && previousStatus !== updatePicnicDto.status) {
+    if (previousStatus == BookingStatus.PENDING && [BookingStatus.PAID, BookingStatus.PARTIALLY_PAID].includes(status)) {
       await this.getExchange()
       await this.startConfirmationProcess(id);
     }
 
     return updatedPicnic as unknown as IPicnicDetail;
+  }
+
+  /**
+   * Arma la lista de adicionales editada desde el admin. Del request solo se usan costId y cantidad:
+   * - los que ya estaban en la reserva mantienen el precio unitario con el que se reservaron;
+   * - los nuevos toman el precio final actual de la BD (el precio que manda el cliente se ignora).
+   * Un mismo costId repetido se fusiona sumando cantidades.
+   */
+  private async resolveEditedAdditionals(
+    current: Picnic['additionals'],
+    requested: { costId: string; quantity: number }[],
+  ): Promise<{ additionals: Picnic['additionals']; changed: boolean }> {
+    const quantities = new Map<string, number>();
+    for (const item of requested) {
+      quantities.set(item.costId, (quantities.get(item.costId) ?? 0) + item.quantity);
+    }
+
+    const currentById = new Map(current.map((add) => [add.cost.toString(), add]));
+    const newIds = [...quantities.keys()].filter((id) => !currentById.has(id));
+    const newCosts = newIds.length ? await this.productionCostsService.findByIds(newIds) : [];
+
+    const additionals = [...quantities.entries()].map(([costId, quantity]) => {
+      const existing = currentById.get(costId);
+      let unitPrice: number;
+      if (existing) {
+        // Reservas viejas pueden no tener unitPrice guardado.
+        unitPrice = existing.unitPrice ?? (existing.quantity ? existing.totalPrice / existing.quantity : 0);
+      } else {
+        const cost = newCosts.find((c) => c._id.toString() === costId);
+        if (!cost) {
+          throw new BadRequestException(`Adicional con ID '${costId}' no encontrado`);
+        }
+        unitPrice = cost.finalPrice ?? 0;
+      }
+      return { cost: new Types.ObjectId(costId), unitPrice, quantity, totalPrice: unitPrice * quantity };
+    });
+
+    const changed =
+      additionals.length !== current.length ||
+      additionals.some((add) => currentById.get(add.cost.toString())?.quantity !== add.quantity);
+
+    return { additionals, changed };
   }
 
   async removePicnic(id: string): Promise<{ message: string; id: string }> {
